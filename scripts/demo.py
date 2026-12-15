@@ -18,7 +18,7 @@ def auth(name: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {os.environ[name]}"}
 
 
-def run(client: httpx.Client, *, cancel: bool) -> dict[str, Any]:
+def run(client: httpx.Client, action: str) -> dict[str, Any]:
     row = (ROOT / "data" / "submissions.jsonl").read_text(encoding="utf-8").splitlines()[1]
     result = client.post("/submissions", json=json.loads(row))
     result.raise_for_status()
@@ -32,15 +32,18 @@ def run(client: httpx.Client, *, cancel: bool) -> dict[str, Any]:
         status = client.get(f"/jobs/{job_id}")
         status.raise_for_status()
         state = status.json()["status"]
-        if state == "running" and cancel:
+        if state == "running" and action == "start":
+            running: dict[str, Any] = status.json()
+            return running
+        if state == "running" and action == "cancel":
             print("running → отмена")
             response = client.post(f"/jobs/{job_id}/cancel")
             response.raise_for_status()
             cancelled: dict[str, Any] = response.json()
             return cancelled
         if state not in ("queued", "running"):
-            if cancel:
-                raise RuntimeError("Увеличьте DEMO_DELAY у сервера и повторите отмену")
+            if action != "analyze":
+                raise RuntimeError("Увеличьте DEMO_DELAY у сервера и повторите запуск")
             if state != "succeeded":
                 raise RuntimeError(f"Статус: {state}, причина: {status.json()['error_code']}")
             reports = client.get(REPORTS)
@@ -50,19 +53,54 @@ def run(client: httpx.Client, *, cancel: bool) -> dict[str, Any]:
     raise TimeoutError("Задание не завершилось за 30 с")
 
 
+def review(client: httpx.Client) -> dict[str, Any]:
+    source = client.get("/submissions/s2")
+    source.raise_for_status()
+    reports = client.get(REPORTS)
+    reports.raise_for_status()
+    if not reports.json():
+        raise SystemExit("Сначала запустите analyze.")
+    report = reports.json()[-1]
+    print(json.dumps({"submission": source.json(), "report": report}, indent=2, ensure_ascii=False))
+    outcome = input("Решение (no_issue / needs_clarification / policy_violation): ").strip()
+    reason = input("Обоснование для студента: ").strip()
+    response = client.post(
+        f"/reports/{report['report_id']}/decisions", json={"outcome": outcome, "rationale": reason}
+    )
+    if response.status_code == 422:
+        raise SystemExit(response.json()["message"])
+    response.raise_for_status()
+    saved: dict[str, Any] = response.json()
+    return saved
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("analyze", "cancel", "reports"))
+    parser.add_argument(
+        "action",
+        choices=("analyze", "start", "cancel", "reports", "review", "diagnostics", "attempts"),
+    )
+    parser.add_argument("--job-id", help="идентификатор для attempts")
     args = parser.parse_args()
+    role = "TEACHER_TOKEN" if args.action in ("review", "diagnostics") else "OTHER_STUDENT_TOKEN"
     with httpx.Client(
-        base_url="http://127.0.0.1:8000", headers=auth("OTHER_STUDENT_TOKEN"), trust_env=False
+        base_url="http://127.0.0.1:8000", headers=auth(role), trust_env=False
     ) as client:
-        if args.action == "reports":
-            response = client.get(REPORTS)
+        if args.action in ("reports", "diagnostics", "attempts"):
+            if args.action == "attempts" and not args.job_id:
+                parser.error("укажите --job-id")
+            routes = {
+                "reports": REPORTS,
+                "diagnostics": "/diagnostics",
+                "attempts": f"/jobs/{args.job_id}/attempts",
+            }
+            response = client.get(routes[args.action])
             response.raise_for_status()
             result = response.json()
+        elif args.action == "review":
+            result = review(client)
         else:
-            result = run(client, cancel=args.action == "cancel")
+            result = run(client, args.action)
         print(json.dumps(result, indent=2, ensure_ascii=False))
 
 

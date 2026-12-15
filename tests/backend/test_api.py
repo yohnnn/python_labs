@@ -207,6 +207,6 @@ class ApiTests(PostgresCase):
         self.assertIsNotNone(await self.queue.claim())
         queued = await self.service.enqueue(STUDENT, "s1", "template", "two")
         async with self.client() as client:
-            interrupted = await wait_job(client, running.job_id, "failed")
-            self.assertEqual(interrupted["error_code"], "interrupted")
+            recovered = await wait_job(client, running.job_id, "succeeded")
+            self.assertEqual(recovered["attempt_no"], 2)
             await wait_job(client, queued.job_id, "succeeded")

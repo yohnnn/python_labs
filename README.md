@@ -4,14 +4,83 @@
 Работы выполняются последовательно в одном пакете, а не в разных копиях проекта.
 Код студентов никогда не исполняется.
 
+## ЛР 4. Релиз 1.0: быстрый запуск
+
+Итоговый срез доступен по тегам `lab-4` и `release-1.0`.
+[Схема, повторы, отказы и результаты](reports/lab-4.md) ·
+[Проверка другим студентом или преподавателем](reports/peer-check.md).
+
+Нужны Docker с Compose v2, Python 3 для создания локальных секретов и свободный
+порт 8000. При первой сборке требуется сеть. Выполняйте из корня проекта.
+**Не запускайте второй экземпляр API на той же БД.**
+
+```bash
+python3 scripts/init_env.py           # один раз, если .env ещё нет
+docker compose config -q             # без вывода секретов
+DEMO_DELAY=2 docker compose up --build --wait
+docker compose ps
+docker compose exec -T api alembic current
+docker compose exec -T api alembic check
+docker compose exec -T api sh -ec 'TEST_DATABASE_URL="$DATABASE_URL" python -m unittest discover -s tests -q'
+```
+
+Compose поднимает PostgreSQL 17 с постоянным томом и API. Приложение выполняет
+миграции и запускает один Uvicorn с пулом из трёх потребителей. Ожидается
+`0002_release (head)` и 51 тест без пропусков. Проверки:
+[процесс жив](http://127.0.0.1:8000/live), [готов к работе](http://127.0.0.1:8000/ready),
+[Swagger](http://127.0.0.1:8000/docs). Локальный запуск без Compose описан
+в разделах установки и ЛР 3 ниже. Секреты и параметры перечислены в
+[.env.example](.env.example).
+
+### Сквозной сценарий
+
+```bash
+docker compose exec -T api python scripts/demo.py cancel
+docker compose exec -T api python scripts/demo.py analyze
+docker compose exec api python scripts/demo.py review
+docker compose exec api python scripts/demo.py review
+docker compose exec -T api python scripts/demo.py reports
+docker compose exec -T api python scripts/demo.py diagnostics
+```
+
+1. Студент `u2` отправляет пример `s2` вместе с AI-декларацией. Отменяется
+   только первая проверка. Вторая находит разрешённый шаблон на строке 3.
+2. Команда `review` в роли преподавателя `t1` показывает исходник и последний
+   отчёт. Решение и обоснование вводятся вручную. Например, сначала выберите
+   `needs_clarification` и уточните роль ИИ, затем `no_issue` с пояснением.
+   Для `policy_violation` нужен непустой текст причины.
+3. Студент видит оба решения в `decisions`, но не служебный ID преподавателя.
+   Преподаватель видит сводку только для своего задания. Без Docker те же
+   команды начинаются с `python scripts/demo.py` после настройки окружения.
+
+### Аварийный перезапуск на отдельном учебном стенде
+
+Следующие команды намеренно прерывают только контейнер API этого проекта.
+Сначала убедитесь, что на стенде нет чужих заданий.
+
+```bash
+DEMO_DELAY=8 JOB_TIMEOUT=15 docker compose up -d --wait api
+docker compose exec -T api python scripts/demo.py start && docker compose kill -s SIGKILL api
+docker compose up -d --wait api
+# Вместо JOB_ID подставьте значение после «job:» из вывода start.
+docker compose exec -T api python scripts/demo.py attempts --job-id JOB_ID
+docker compose exec -T api python scripts/demo.py reports
+```
+
+Дождитесь `succeeded` во второй попытке. У предыдущей останется
+`failed/interrupted`, а для этого `job_id` будет один отчёт. Второе окно
+сбоя (после сохранения, но до возврата результата) проверяется отдельно в
+`tests/backend/test_recovery.py`. Остановить сервисы без удаления тома:
+`docker compose down`. Для повторного запуска используйте тот же `.env`.
+
 ## Установка и проверка
 
-Нужны Python 3.11+ и pip. Команды запускаются из корня репозитория.
+Нужны Python 3.11+ и pip; релиз проверен на 3.12. Команды запускаются из корня репозитория.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e ".[test]"
+python -m pip install -c constraints.txt -e ".[test]"
 python -m unittest discover -s tests -v
 ```
 
@@ -137,7 +206,7 @@ export DATABASE_URL="postgresql+asyncpg://postgres:${POSTGRES_PASSWORD}@127.0.0.
 alembic upgrade head
 alembic check
 TEST_DATABASE_URL="$DATABASE_URL" python -m unittest discover -s tests -v
-DEMO_DELAY=2 uvicorn python_labs.backend.api:create_app --factory --workers 1
+DEMO_DELAY=2 uvicorn python_labs.backend.api:create_app --factory --workers 1 --no-access-log
 ```
 
 Во втором терминале, из того же каталога:
@@ -172,3 +241,13 @@ python scripts/demo.py reports
 `threshold`, по умолчанию 0.16). Для намеренного нового запуска нужен новый ключ.
 Команда `python experiments/bench_jobs.py` повторяет замер без HTTP и БД и
 перезаписывает `reports/jobs.json`.
+
+Маршруты релиза 1.0 дополняют эти пять операций:
+
+| Маршрут | Доступ |
+| --- | --- |
+| `GET /submissions/{id}` | Своя работа или задание преподавателя, включая декларацию |
+| `GET /jobs/{id}/attempts` | История попыток с теми же правами, что и у job |
+| `POST /reports/{id}/decisions` | Преподаватель этого задания, тело: `{"outcome":"no_issue","rationale":"Совпал разрешённый шаблон"}` |
+| `GET /diagnostics` | Только преподаватель, фильтр по его заданиям |
+| `GET /live`, `GET /ready` | Публичные проверки без данных о студентах |

@@ -6,6 +6,8 @@ from math import isfinite
 from pathlib import Path
 from typing import Literal
 
+from .retry import RetryPolicy
+
 
 @dataclass(frozen=True, slots=True)
 class Principal:
@@ -32,6 +34,7 @@ class Settings:
     queue_limit: int = 32
     timeout: float = 10
     demo_delay: float = 0
+    retry: RetryPolicy = field(default_factory=RetryPolicy)
 
     def __post_init__(self) -> None:
         if not self.database_url.startswith("postgresql+asyncpg://"):
@@ -67,4 +70,9 @@ class Settings:
             queue_limit=int(os.getenv("QUEUE_LIMIT", "32")),
             timeout=float(os.getenv("JOB_TIMEOUT", "10")),
             demo_delay=float(os.getenv("DEMO_DELAY", "0")),
+            retry=RetryPolicy(
+                max_attempts=int(os.getenv("MAX_ATTEMPTS", "3")),
+                base_seconds=float(os.getenv("BACKOFF_SECONDS", "0.25")),
+                jitter=float(os.getenv("JITTER", "0.2")),
+            ),
         )

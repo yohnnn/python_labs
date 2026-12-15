@@ -1,0 +1,45 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: python_labs
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/init_env.py}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "python_labs"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: .
+    init: true
+    stop_grace_period: 30s
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:?run scripts/init_env.py}@db:5432/python_labs
+      STUDENT_TOKEN: ${STUDENT_TOKEN:?run scripts/init_env.py}
+      OTHER_STUDENT_TOKEN: ${OTHER_STUDENT_TOKEN:?run scripts/init_env.py}
+      TEACHER_TOKEN: ${TEACHER_TOKEN:?run scripts/init_env.py}
+      OTHER_TEACHER_TOKEN: ${OTHER_TEACHER_TOKEN:?run scripts/init_env.py}
+      CONCURRENCY_LIMIT: ${CONCURRENCY_LIMIT:-3}
+      QUEUE_LIMIT: ${QUEUE_LIMIT:-32}
+      JOB_TIMEOUT: ${JOB_TIMEOUT:-10}
+      MAX_ATTEMPTS: ${MAX_ATTEMPTS:-3}
+      BACKOFF_SECONDS: ${BACKOFF_SECONDS:-0.25}
+      JITTER: ${JITTER:-0.2}
+      DEMO_DELAY: ${DEMO_DELAY:-0}
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/ready', timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 10s
+
+volumes:
+  pgdata:

@@ -17,3 +17,6 @@ htmlcov/
 .DS_Store
 
 demo-config.json
+.env.*
+!.env.example
+peer-check.log

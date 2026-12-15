@@ -45,6 +45,9 @@ class AnalysisJob(Base):
     )
 
     job_id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
+    correlation_id: Mapped[str] = mapped_column(default=new_id)
+    retry_count: Mapped[int] = mapped_column(default=0, server_default="0")
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     requester: Mapped[str]
     idempotency_key: Mapped[str]
     submission_id: Mapped[str] = mapped_column(ForeignKey("submissions.submission_id"), index=True)
@@ -67,4 +70,37 @@ class StoredReport(Base):
     report_id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
     job_id: Mapped[str] = mapped_column(ForeignKey("analysis_jobs.job_id"), unique=True)
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class JobAttempt(Base):
+    __tablename__ = "job_attempts"
+
+    job_id: Mapped[str] = mapped_column(ForeignKey("analysis_jobs.job_id"), primary_key=True)
+    attempt_no: Mapped[int] = mapped_column(primary_key=True)
+    status: Mapped[str]
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    duration_ms: Mapped[float | None]
+    error_code: Mapped[str | None]
+
+
+class TeacherDecision(Base):
+    __tablename__ = "teacher_decisions"
+    __table_args__ = (
+        CheckConstraint(
+            "outcome IN ('no_issue','needs_clarification','policy_violation')",
+            name="ck_decision_outcome",
+        ),
+        CheckConstraint(
+            "outcome <> 'policy_violation' OR rationale ~ '[^[:space:]]'",
+            name="ck_policy_rationale",
+        ),
+    )
+
+    decision_id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
+    report_id: Mapped[str] = mapped_column(ForeignKey("analysis_reports.report_id"), index=True)
+    teacher_id: Mapped[str]
+    outcome: Mapped[str]
+    rationale: Mapped[str]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

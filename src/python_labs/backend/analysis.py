@@ -1,5 +1,6 @@
 """Снимок входа и адаптер синхронных анализаторов из ЛР 1–2."""
 
+import ast
 import asyncio
 from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -13,6 +14,7 @@ from ..similarity.analyzer import SimilarityAnalyzer
 from ..similarity.catalog import ScanCatalog
 from ..similarity.features import FeatureCache
 from .executor import Lease
+from .retry import InvalidCode
 
 VERSIONS = {
     cls.analyzer_id: cls.analyzer_version
@@ -30,6 +32,11 @@ class Work:
 
 
 def analyze_sync(work: Work) -> AnalysisReport:
+    # Разбираем синтаксис в потоке, не выполняя ни одной инструкции сдачи.
+    try:
+        ast.parse(work.submission.code)
+    except (SyntaxError, ValueError, RecursionError) as exc:
+        raise InvalidCode from exc
     repository = MemoryRepository()
     repository.add(work.submission)
     analyzers: dict[str, Analyzer] = {

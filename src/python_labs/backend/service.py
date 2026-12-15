@@ -11,8 +11,17 @@ from ..domain import Assignment, LabError, digest
 from ..schemas import SubmissionInput
 from .analysis import VERSIONS
 from .config import Principal
-from .executor import Status
-from .models import AnalysisJob, StoredReport, StoredSubmission, utcnow
+from .diagnostics import JobEvent
+from .executor import Outcome, Status
+from .models import (
+    AnalysisJob,
+    JobAttempt,
+    StoredReport,
+    StoredSubmission,
+    TeacherDecision,
+)
+from .queue import end_attempt
+from .review import DecisionInput, feedback
 
 
 def not_found() -> LabError:
@@ -71,6 +80,11 @@ class JobService:
             if existing.submission_hash != value:
                 raise LabError("conflict", "submission_id", "исходная сдача уже сохранена")
             return False
+
+    async def submission(self, actor: Principal, sid: str) -> SubmissionInput:
+        async with self.sessions() as session:
+            row = await accessible(session, actor, sid)
+            return SubmissionInput.model_validate(row.payload)
 
     async def enqueue(
         self,
@@ -160,7 +174,8 @@ class JobService:
             )
             session.add(job)
             await session.flush()
-            return job
+        JobEvent.from_job(job).emit()
+        return job
 
     async def get_job(self, actor: Principal, job_id: str) -> AnalysisJob:
         async with self.sessions() as session:
@@ -169,6 +184,16 @@ class JobService:
                 raise not_found()
             await accessible(session, actor, job.submission_id)
             return job
+
+    async def attempts(self, actor: Principal, job_id: str) -> list[JobAttempt]:
+        await self.get_job(actor, job_id)
+        async with self.sessions() as session:
+            rows = await session.scalars(
+                select(JobAttempt)
+                .where(JobAttempt.job_id == job_id)
+                .order_by(JobAttempt.attempt_no)
+            )
+            return list(rows)
 
     async def cancel(self, actor: Principal, job_id: str) -> AnalysisJob:
         async with self.sessions.begin() as session:
@@ -180,10 +205,33 @@ class JobService:
                 return job
             if job.status not in (Status.QUEUED, Status.RUNNING):
                 raise LabError("conflict", "status", "задание уже завершено")
-            job.status = Status.CANCELLED
-            job.error_code = "cancelled"
-            job.finished_at = utcnow()
-            return job
+            event = await end_attempt(
+                session, job, Outcome(Status.CANCELLED, error_code="cancelled")
+            )
+        event.emit()
+        return job
+
+    async def decide(self, actor: Principal, report_id: str, data: DecisionInput) -> dict[str, Any]:
+        if actor.role != "teacher":
+            raise LabError("forbidden", "role", "решение принимает преподаватель")
+        async with self.sessions.begin() as session:
+            sid = await session.scalar(
+                select(AnalysisJob.submission_id)
+                .join(StoredReport)
+                .where(StoredReport.report_id == report_id)
+            )
+            if sid is None:
+                raise not_found()
+            await accessible(session, actor, sid)
+            row = TeacherDecision(
+                report_id=report_id,
+                teacher_id=actor.subject,
+                outcome=data.outcome,
+                rationale=data.rationale.strip(),
+            )
+            session.add(row)
+            await session.flush()
+            return feedback(row, actor)
 
     async def reports(self, actor: Principal, sid: str) -> list[dict[str, Any]]:
         async with self.sessions() as session:
@@ -194,8 +242,17 @@ class JobService:
                 .where(AnalysisJob.submission_id == sid)
                 .order_by(StoredReport.created_at, StoredReport.report_id)
             )
+            reports = list(records)
+            history: dict[str, list[dict[str, Any]]] = {row.report_id: [] for row in reports}
+            decisions = await session.scalars(
+                select(TeacherDecision)
+                .where(TeacherDecision.report_id.in_(history.keys()))
+                .order_by(TeacherDecision.created_at, TeacherDecision.decision_id)
+            )
+            for decision in decisions:
+                history[decision.report_id].append(feedback(decision, actor))
             results = []
-            for row in records:
+            for row in reports:
                 payload = dict(row.payload)
                 if actor.role == "student" and payload["analyzer_id"] == "similarity":
                     payload["explanation"] = (
@@ -209,6 +266,7 @@ class JobService:
                         "job_id": row.job_id,
                         "created_at": row.created_at,
                         **payload,
+                        "decisions": history[row.report_id],
                     }
                 )
             return results

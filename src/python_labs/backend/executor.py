@@ -8,6 +8,7 @@ from enum import StrEnum
 from typing import Protocol
 
 from ..domain import AnalysisReport
+from .retry import InvalidCode, TransientError
 
 
 class Status(StrEnum):
@@ -70,13 +71,22 @@ class WorkerPool:
         if task := self._active.get(job_id):
             task.cancel()
 
-    async def close(self) -> None:
+    def stop(self) -> None:
         self._stopping = True
         self.notify()
         for task in self._active.values():
             task.cancel()
+
+    async def wait(self) -> None:
         await asyncio.gather(*self._workers)
+
+    async def close(self) -> None:
+        self.stop()
+        results = await asyncio.gather(*self._workers, return_exceptions=True)
         self._workers.clear()
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
 
     async def _evaluate(self, lease: Lease) -> Outcome:
         try:
@@ -84,6 +94,10 @@ class WorkerPool:
                 return Outcome(Status.SUCCEEDED, await self.analyze(lease))
         except TimeoutError:
             return Outcome(Status.TIMED_OUT, error_code="timeout")
+        except TransientError:
+            return Outcome(Status.FAILED, error_code="transient")
+        except InvalidCode:
+            return Outcome(Status.FAILED, error_code="invalid_code")
         except Exception:
             return Outcome(Status.FAILED, error_code="adapter_error")
 
