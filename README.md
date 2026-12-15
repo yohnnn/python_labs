@@ -11,12 +11,13 @@
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e .
+python -m pip install -e ".[test]"
 python -m unittest discover -s tests -v
 ```
 
 В PowerShell активировать окружение можно через `.venv\Scripts\Activate.ps1`. Вместо
 `python-labs` работает `python -m python_labs`. Тесты используют стандартный unittest.
+Без `TEST_DATABASE_URL` интеграционные тесты PostgreSQL будут пропущены.
 
 ## ЛР 1. Приём и расширяемые анализаторы
 
@@ -104,3 +105,70 @@ PYTHONHASHSEED=0 python experiments/benchmark.py
 | `data/corpus/` | JSONL сдач, происхождение, разбиение, пары и задания для ЛР 2 |
 | `experiments/` | Генерация данных, оценка и измерения |
 | `tests/` | Контрактные, модульные и сквозные проверки |
+
+## ЛР 3. Асинхронный анализ через HTTP
+
+[Отчёт, переходы состояний и измерения](reports/lab-3.md) · [Прогоны](reports/jobs.json).
+Код API и очереди находится в `src/python_labs/backend/`, миграции в `migrations/`.
+Нужна отдельная учебная база PostgreSQL (проверено на 17). Для защищённого
+локального входа создайте случайные значения **один раз**; существующая
+`.env` не перезаписывается.
+
+```bash
+python scripts/init_env.py
+set -a; source .env; set +a
+```
+
+Если своей БД нет, можно запустить её локально через Docker:
+
+```bash
+docker run -d --name python-labs-pg -p 127.0.0.1:55432:5432 \
+  -e POSTGRES_PASSWORD -e POSTGRES_DB=python_labs postgres:17-alpine
+# Дождитесь сообщения accepting connections:
+docker exec python-labs-pg pg_isready -U postgres -d python_labs
+export DATABASE_URL="postgresql+asyncpg://postgres:${POSTGRES_PASSWORD}@127.0.0.1:55432/python_labs"
+```
+
+Для своей PostgreSQL задайте `DATABASE_URL` формата
+`postgresql+asyncpg://пользователь:пароль@хост:порт/база` вместо блока Docker.
+Только для выделенной учебной базы разрешите тестам создавать временные схемы:
+
+```bash
+alembic upgrade head
+alembic check
+TEST_DATABASE_URL="$DATABASE_URL" python -m unittest discover -s tests -v
+DEMO_DELAY=2 uvicorn python_labs.backend.api:create_app --factory --workers 1
+```
+
+Во втором терминале, из того же каталога:
+
+```bash
+source .venv/bin/activate
+set -a; source .env; set +a
+python scripts/demo.py cancel
+python scripts/demo.py analyze
+# Остановите API через Ctrl+C и повторите команду uvicorn, не удаляя базу.
+python scripts/demo.py reports
+```
+
+Первый запуск отменяет проверку в состоянии `running`. Второй возвращает отчёт
+по `s2`: одна из семи строк совпала с разрешённым шаблоном, строка 3. После
+перезапуска `report_id` остаётся тем же. Задержка нужна только для демонстрации.
+
+[Swagger UI](http://127.0.0.1:8000/docs): в Authorize вставьте один токен из
+локального файла без префикса Bearer. `STUDENT_TOKEN` соответствует `u1`,
+`OTHER_STUDENT_TOKEN` — `u2`, `TEACHER_TOKEN` проверяет `even`,
+`OTHER_TEACHER_TOKEN` — `total`. Не публикуйте `.env` или URL с паролем.
+
+| Маршрут | Действие |
+| --- | --- |
+| `POST /submissions` | Объект одной строки `data/submissions.jsonl`; 201, повтор 200 |
+| `POST /submissions/{id}/analysis` | `{"analyzer_id":"template","idempotency_key":"example-1"}` → 202 с `job_id` |
+| `GET /jobs/{id}` | Статус, версия анализатора, хеши, номер попытки и время |
+| `POST /jobs/{id}/cancel` | Отменить ожидающее или выполняющееся задание |
+| `GET /submissions/{id}/reports` | Сохранённые результаты |
+
+Доступны `length`, `template`, `ai-declaration`, `similarity` (необязательный
+`threshold`, по умолчанию 0.16). Для намеренного нового запуска нужен новый ключ.
+Команда `python experiments/bench_jobs.py` повторяет замер без HTTP и БД и
+перезаписывает `reports/jobs.json`.
