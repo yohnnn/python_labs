@@ -1,0 +1,94 @@
+{
+  "analyzer_version": "1.0",
+  "strategies": [
+    "scan-v1",
+    "token-postings-v2-short-exact"
+  ],
+  "threshold_selection": "max F1 on tune, step 0.01 in [0.01, 1]; prefer higher on tie",
+  "sha256": {
+    "submissions.jsonl": "5f7a4edbcb0759ad1313b1657c41e49dc3b177dd91b251ad889910297984308d",
+    "origins.jsonl": "c5d4ec224de9695f9a45ee833a5aff8eb185971bcf98a3dc6aa156f56cba87b7",
+    "pairs.jsonl": "8ab0673cf8f4d4a637c69cc405dbe60311dccd7d0a11b8ce31e0fafafcb168a0",
+    "assignments.json": "ada61f7c2f34d650a7cb97dacd21a449036f1eb80cf2ef5a1730d7b0f13fff0d"
+  },
+  "methods": {
+    "token": {
+      "threshold": 0.16,
+      "tune_count": 40,
+      "eval_count": 40,
+      "tune": {
+        "tp": 20,
+        "fp": 3,
+        "fn": 1,
+        "tn": 15,
+        "undefined": 1,
+        "undefined_rate": 0.025,
+        "precision": 0.8695652173913043,
+        "recall": 0.9523809523809523,
+        "f1": 0.9090909090909091
+      },
+      "eval_scan": {
+        "tp": 20,
+        "fp": 5,
+        "fn": 1,
+        "tn": 13,
+        "undefined": 1,
+        "undefined_rate": 0.025,
+        "precision": 0.8,
+        "recall": 0.9523809523809523,
+        "f1": 0.8695652173913043
+      },
+      "eval_index": {
+        "tp": 20,
+        "fp": 5,
+        "fn": 1,
+        "tn": 13,
+        "undefined": 1,
+        "undefined_rate": 0.025,
+        "precision": 0.8,
+        "recall": 0.9523809523809523,
+        "f1": 0.8695652173913043
+      },
+      "eval_template_pairs": 6
+    },
+    "normalized": {
+      "threshold": 1.0,
+      "tune_count": 40,
+      "eval_count": 40,
+      "tune": {
+        "tp": 18,
+        "fp": 0,
+        "fn": 3,
+        "tn": 18,
+        "undefined": 1,
+        "undefined_rate": 0.025,
+        "precision": 1.0,
+        "recall": 0.8571428571428571,
+        "f1": 0.9230769230769231
+      },
+      "eval_scan": {
+        "tp": 18,
+        "fp": 0,
+        "fn": 3,
+        "tn": 18,
+        "undefined": 1,
+        "undefined_rate": 0.025,
+        "precision": 1.0,
+        "recall": 0.8571428571428571,
+        "f1": 0.9230769230769231
+      },
+      "eval_index": {
+        "tp": 18,
+        "fp": 0,
+        "fn": 3,
+        "tn": 18,
+        "undefined": 1,
+        "undefined_rate": 0.025,
+        "precision": 1.0,
+        "recall": 0.8571428571428571,
+        "f1": 0.9230769230769231
+      },
+      "eval_template_pairs": 6
+    }
+  }
+}

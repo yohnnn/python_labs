@@ -1,0 +1,23 @@
+{
+  "assignments": [
+    {
+      "assignment_id": "even",
+      "title": "Вернуть чётные числа без изменения порядка",
+      "template": "def solve(values):"
+    },
+    {
+      "assignment_id": "total",
+      "title": "Вычислить сумму",
+      "template": "def total(values):"
+    },
+    {
+      "assignment_id": "scale",
+      "title": "Нормировать по модулю",
+      "template": "def scale(values):\n    magnitude = max((abs(n) for n in values), default=0)\n    if magnitude == 0:\n        return [0.0] * len(values)"
+    }
+  ],
+  "analyzers": [
+    "length",
+    "template"
+  ]
+}

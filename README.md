@@ -55,3 +55,52 @@ python-labs import data/invalid_submissions.jsonl
 `Analyzer` и передайте фабрику `build_app(path, plugins={"my-check": MyAnalyzer})`.
 [Отчёт по ЛР 1](reports/lab-1.md) описывает контракт, измерения и ограничения.
 [Использование ИИ](AI_USAGE.md).
+
+## ЛР 2. Сходство
+
+```bash
+python-labs compare data/corpus/submissions.jsonl even-a-base --top-k 3 --assignment-id even
+python-labs compare data/corpus/submissions.jsonl even-a-base --with even-a-copy
+python-labs compare data/corpus/submissions.jsonl scale-a-base --with scale-b-base
+python experiments/make_corpus.py
+```
+
+Первая команда найдёт похожие версии того же задания у других студентов. Вторая покажет
+точную копию (1.0), третья — совпадение разрешённого шаблона, но не тел решений (0.0).
+Последняя команда воспроизводит синтетический корпус (66 сдач, 80 пар), а не запускает код из него.
+
+### Методы и режимы поиска
+
+```bash
+python-labs compare data/corpus/submissions.jsonl even-a-base --with even-a-rename --method normalized --threshold 1
+python-labs compare data/corpus/submissions.jsonl even-a-base --strategy index --top-k 3 --threshold 0.16
+python experiments/evaluate.py
+PYTHONHASHSEED=0 python experiments/benchmark.py
+```
+
+- `--method token` (по умолчанию) сравнивает множества токеновых триграмм по Жаккару.
+  `normalized` дополнительно заменяет имена в порядке первого появления.
+- `--strategy scan` перебирает сдачи задания, `index` отсеивает кандидатов до сравнения.
+  `--with ID` всегда проверяет выбранную пару напрямую, без отсева.
+- Порог необязателен. Без него выводится сходство, но сигнал не выставляется.
+  На нашем наборе настройки выбраны 0.16 для `token` и 1.0 для `normalized`.
+  `review_required` означает **проверку человеком**, а не нарушение.
+- Команды оценки и замера перезаписывают только свои отчёты в `reports/`.
+  Для сравнения без перезаписи используйте `python experiments/evaluate.py --out /tmp/quality`
+  и `python experiments/benchmark.py --out /tmp/benchmark.json`.
+
+Итоги и разбор ошибок: [отчёт ЛР 2](reports/lab-2.md). Результаты экспериментов:
+[качество](reports/quality.json), [парные отчёты с диапазонами](reports/pairs.jsonl),
+[время и память](reports/benchmark.json). Конкретные состояния проекта доступны по
+тегам `lab-1` и `lab-2`. После переключения тега повторите установку пакета.
+
+### Файлы
+
+| Путь | Что здесь |
+| --- | --- |
+| `src/python_labs/` | Доменные модели, проверка данных, сервисы, адаптеры и CLI |
+| `src/python_labs/similarity/` | Токенизация, кеш, каталоги и сравнение |
+| `data/` | Небольшие примеры ЛР 1 |
+| `data/corpus/` | JSONL сдач, происхождение, разбиение, пары и задания для ЛР 2 |
+| `experiments/` | Генерация данных, оценка и измерения |
+| `tests/` | Контрактные, модульные и сквозные проверки |
