@@ -1,0 +1,15 @@
+{
+  "assignments": [
+    {
+      "assignment_id": "even",
+      "title": "Вернуть чётные числа без изменения порядка",
+      "template": "def solve(values):"
+    },
+    {
+      "assignment_id": "total",
+      "title": "Вычислить сумму",
+      "template": "def total(values):"
+    }
+  ],
+  "analyzers": ["length", "template"]
+}
